@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -166,6 +167,75 @@ func (s *Server) systemOneByDecisions(w http.ResponseWriter, r *http.Request, bo
 	s.serveRetrieval(rec, r, "/decisions", "decisions", time.Now(), asked, &decisionRequest{jsonRetrieval{req: req}})
 	passTranslated(w, rec, func(b []byte) ([]byte, error) { return provider.DecisionAsSystemOne(b, keys) })
 	return true
+}
+
+// googleDecisionKey asks postDecideSent to keep Google's original answer,
+// including modality counts and prompt feedback that System One drops.
+type googleDecisionKey struct{}
+
+func (s *Server) googleDecisions(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readRequestBody(w, r, provider.Chat, maxSystemOneBody)
+	if !ok {
+		return
+	}
+	var req map[string]json.RawMessage
+	if decodeJSON(body, &req) != nil || len(req["input"]) == 0 ||
+		len(req["questions"]) == 0 || req["questions"][0] != '{' || req["state"] != nil {
+		writeError(w, provider.Chat, http.StatusBadRequest, "expected Google Decisions input and a questions object")
+		return
+	}
+	var model string
+	if json.Unmarshal(req["model"], &model) != nil || model == "" {
+		writeError(w, provider.Chat, http.StatusBadRequest, "expected a decision model")
+		return
+	}
+	if strings.HasPrefix(model, "models/") {
+		model = strings.TrimPrefix(model, "models/")
+		req["model"], _ = json.Marshal(model)
+	}
+	switch req["input"][0] {
+	case '"':
+		req["state"] = req["input"]
+		delete(req, "input")
+	case '{', '[':
+		// A structured System One state would be serialized as text.
+		// Leave native blocks under input and require Google on every try.
+	default:
+		writeError(w, provider.Chat, http.StatusBadRequest, "expected text or Google decision content")
+		return
+	}
+	body, _ = json.Marshal(req)
+	r = r.WithContext(context.WithValue(r.Context(), googleDecisionKey{}, true))
+	rec := httptest.NewRecorder()
+	s.serveSystemOneBody(rec, r, body)
+	passTranslated(w, rec, systemOneAsGoogle)
+}
+
+// systemOneAsGoogle translates token counts from a System One provider.
+// A Google answer already has the requested shape.
+func systemOneAsGoogle(b []byte) ([]byte, error) {
+	var reply struct {
+		Answers json.RawMessage `json:"answers"`
+		Usage   struct {
+			Input  *int `json:"input_tokens"`
+			Output int  `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(b, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Usage.Input == nil {
+		return b, nil
+	}
+	input, output := *reply.Usage.Input, reply.Usage.Output
+	return json.Marshal(map[string]any{
+		"answers": reply.Answers,
+		"usage": map[string]int{
+			"total_input_tokens":  input,
+			"total_output_tokens": output,
+			"total_tokens":        input + output,
+		},
+	})
 }
 
 // passTranslated passes on the answer rec holds: a 2xx translated, an

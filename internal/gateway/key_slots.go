@@ -83,6 +83,7 @@ var keySlotRoutes = map[string]keySlotKind{
 	"POST /v1/rerank":               keySlotEager,
 	"POST /rerank":                  keySlotEager,
 	"POST /v1/decisions":            keySlotEager,
+	"POST /v1beta/decisions":        keySlotEager,
 	"POST /decisions":               keySlotEager,
 	"POST /v1/audio/transcriptions": keySlotEager,
 	"POST /audio/transcriptions":    keySlotEager,

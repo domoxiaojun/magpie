@@ -59,7 +59,7 @@ func (u *googleDecisionsUp) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Header.Get("x-goog-api-key") != "AIza-test" {
 		return reply(401, `{"error":{"code":401,"message":"Expected OAuth 2 access token","status":"UNAUTHENTICATED"}}`)
 	}
-	if _, isObject := q["input"].(map[string]any); isObject || q["input"] == nil {
+	if block, isObject := q["input"].(map[string]any); (isObject && block["type"] == nil) || q["input"] == nil {
 		return reply(400, `{"error":{"code":400,"message":"type parameter is required at input[0]","status":"INVALID_ARGUMENT"}}`)
 	}
 	if msg := googleKeysRefused(q); msg != "" {
@@ -154,6 +154,54 @@ func TestGoogleSystemOne(t *testing.T) {
 	}
 	if recs := usage.Load(time.Time{}); len(recs) != 1 || recs[0].Provider != "google" || recs[0].Model != provider.GoogleDecision || recs[0].Input+recs[0].CacheRead+recs[0].CacheWrite != 152 {
 		t.Fatalf("recorded %+v", recs)
+	}
+}
+
+func TestGoogleDecisionsEndpoint(t *testing.T) {
+	fresh(t)
+	up := &googleDecisionsUp{reply: googleChoiceReply}
+	s := googleKey(t, up)
+	_, secrets := newCaller(t, "Google SDK")
+	h := lanGuard(s.Handler())
+	for i, input := range []string{`"App crashes"`, `{"text":"App crashes","type":"text"}`, `[{"data":"YWJj","mime_type":"image/png","type":"image"}]`} {
+		body := `{"model":"gemini-decision-1","input":` + input +
+			`,"questions":{"ticket_route":{"type":"choice","instructions":"Route","criteria":{"technical_support":"Tech","billing":"Bills","account_access":"Login"}}}}`
+		w := keysCall(h, "POST", "/v1beta/decisions", fromThere, "", body, "x-goog-api-key", secrets[0])
+		if w.Code != 200 || w.Body.String() != googleChoiceReply {
+			t.Fatalf("Google Decisions: %d %s", w.Code, w.Body.String())
+		}
+		_, bodies := up.got()
+		if len(bodies) != i+1 {
+			t.Fatalf("Google asked %d times", len(bodies))
+		}
+		got, _ := json.Marshal(bodies[i]["input"])
+		if string(got) != input || bodies[i]["state"] != nil {
+			t.Fatalf("sent %v", bodies[i])
+		}
+	}
+	if records := usage.Load(time.Time{}); len(records) != 3 || records[0].Input != 152 {
+		t.Fatalf("recorded %+v", records)
+	}
+	up.reply = `{"answers":{},"prompt_feedback":{"block_reason":"SAFETY"}}`
+	code, out := sendTo(s, "/v1beta/decisions", `{"model":"models/gemini-decision-1","input":"test","questions":{"q":{"type":"noul","instructions":"OK?"}}}`)
+	if code != 200 || out != up.reply {
+		t.Fatalf("feedback: %d %s", code, out)
+	}
+}
+
+func TestGoogleDecisionsSystemOne(t *testing.T) {
+	fresh(t)
+	up := &systemOneUp{reply: parcelSystemOneReply}
+	qwenDecision(t, up)
+	s := New()
+	const ask = `{"model":"qwen-decision/decision-model-preview","questions":{"damaged":{"type":"noul","instructions":"Damaged?"}},"input":`
+	code, out := sendTo(s, "/v1beta/decisions", ask+`"Torn parcel"}`)
+	if code != 200 || !strings.Contains(out, `"total_input_tokens":452`) || !strings.Contains(out, `"total_output_tokens":0`) {
+		t.Fatalf("System One: %d %s", code, out)
+	}
+	code, _ = sendTo(s, "/v1beta/decisions", ask+`[{"type":"image","data":"YWJj"}]}`)
+	if got := up.asked(); code != 400 || len(got) != 1 || got[0]["state"] != "Torn parcel" {
+		t.Fatalf("structured input: %d, sent %v", code, got)
 	}
 }
 

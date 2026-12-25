@@ -59,7 +59,7 @@ var keyModelRoutes = map[string]bool{
 	"POST /v1" + AlphaSearchPath: true, "POST " + AlphaSearchPath: true, "POST /v1/messages/count_tokens": true,
 	"POST /v1/images/generations": true, "POST /images/generations": true, "POST /v1/images/edits": true, "POST /images/edits": true,
 	"POST /v1/embeddings": true, "POST /embeddings": true, "POST /v1/rerank": true, "POST /rerank": true,
-	"POST /v1/decisions": true, "POST /decisions": true,
+	"POST /v1/decisions": true, "POST /decisions": true, "POST /v1beta/decisions": true,
 	"POST /v1/audio/transcriptions": true, "POST /audio/transcriptions": true,
 	"POST /v1/audio/translations": true, "POST /audio/translations": true,
 	"POST /v1/audio/speech": true, "POST /audio/speech": true,
