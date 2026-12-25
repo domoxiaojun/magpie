@@ -724,7 +724,10 @@ func (s *Server) postDecideSent(ctx context.Context, p provider.Provider, model 
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	status, b := provider.DecideResult(via, model, res.StatusCode, b)
+	status := res.StatusCode
+	if via != provider.ViaGoogle || ctx.Value(googleDecisionKey{}) != true {
+		status, b = provider.DecideResult(via, model, status, b)
+	}
 	if status < 300 {
 		b = names.Answer(b)
 	}

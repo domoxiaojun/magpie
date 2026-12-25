@@ -191,6 +191,16 @@ func (s *Server) decideKeys(p provider.Provider, model string) ([]candidate, pla
 // try would rests, and every try is a Try of one route (group is the
 // group it was asked by, nil for a provider).
 func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body []byte, asked string, start time.Time, cs []candidate, pl planned, group *GroupRef) {
+	google := r.Context().Value(googleDecisionKey{}) == true
+	if google && slices.ContainsFunc(cs, func(c candidate) bool { return c.p.DecideVia() != provider.ViaGoogle }) {
+		var req struct {
+			Input json.RawMessage `json:"input"`
+		}
+		if json.Unmarshal(body, &req) != nil || len(req.Input) != 0 {
+			writeError(w, provider.Chat, http.StatusBadRequest, "structured decision input requires Google decision models")
+			return
+		}
+	}
 	who := callerOf(r)
 	// the call is in Recent calls, and with the request archive on is kept
 	// there, as a chat's is (wangb on Discord: 请求存档开启, 但是 systemone
@@ -293,11 +303,17 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		var use struct {
 			Model string `json:"model"` // the one that answered, when the reply says
 			Usage struct {
-				Input  int `json:"input_tokens"`
-				Output int `json:"output_tokens"`
+				Input        int `json:"input_tokens"`
+				Output       int `json:"output_tokens"`
+				GoogleInput  int `json:"total_input_tokens"`
+				GoogleOutput int `json:"total_output_tokens"`
 			} `json:"usage"`
 		}
 		_ = json.Unmarshal(b, &use)
+		if google && c.p.DecideVia() == provider.ViaGoogle {
+			use.Usage.Input, use.Usage.Output = use.Usage.GoogleInput, use.Usage.GoogleOutput
+			use.Model = c.model
+		}
 		used := Usage{Input: use.Usage.Input, Output: use.Usage.Output}
 		errMsg, fail := "", ""
 		var rest *Rest

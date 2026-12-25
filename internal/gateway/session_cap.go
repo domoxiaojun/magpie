@@ -267,7 +267,8 @@ func keySessionRoute(r *http.Request, pattern string) bool {
 	case r.Method != http.MethodPost:
 		return false
 	}
-	return keySlotRoutes[pattern] == keySlotLazy || pattern == "POST /v1/systemone" || pattern == "POST "+NativePath+"{provider}/{path...}"
+	return keySlotRoutes[pattern] == keySlotLazy || pattern == "POST /v1/systemone" ||
+		pattern == "POST /v1beta/decisions" || pattern == "POST "+NativePath+"{provider}/{path...}"
 }
 
 // realtimeSessionN numbers the Realtime sessions a key's limit counts:
